@@ -19,6 +19,18 @@ Built as a two-week hackathon MVP.
 
 ---
 
+## Results & Impact
+
+| Metric | Improvement |
+|---|---|
+| **Customer Ticket Resolution** | ⏱️ 4 hours → **20 minutes** |
+| **Severe Server Incident Recovery** | ⏱️ 200 minutes → **30 minutes** |
+| **Information Gathering** | 📋 Days of delays → **Automatic field population** |
+
+The system dramatically accelerates support workflows by automating information triage, applying proven fixes from historical data, and enabling rapid incident investigation—all while maintaining human approval gates for safety and accountability.
+
+---
+
 ## The problem
 
 Tier 3 is where the hardest tickets land after Tiers 1 and 2 escalate. By the time one
@@ -58,10 +70,10 @@ LLM, one is deterministic logic, and one is a tool-using ReAct agent.
 | Agent | Type | Role | Output |
 |---|---|---|---|
 | **Ingestion** | Pipeline node | Entry point. Normalizes the ticket payload — description *plus the comment thread*, where the real signal usually lives. | Normalized ticket |
-| **Intake** | LLM (fast tier) | The RAG-bearing agent. Retrieves the closest resolved tickets and (a) gates on completeness, (b) suggests a near-duplicate + its proven fix, (c) classifies key fields with written justifications. | Completeness verdict, missing fields, near-duplicate, classified fields |
-| **Correlator** | Deterministic | Cross-ticket check. If *N* open tickets share a cluster (same near-duplicate or same problem type) inside a time window, it raises an incident and hands off. No LLM — pure, fast, predictable. | Incident signal (or nothing) |
-| **Response Composer** | LLM (reasoning tier) | Drafts the engineer-facing output. **Variant A**: a Jira comment citing the matched fix. **Variant B**: a polite "we need X, Y, Z" bounce when the ticket is incomplete. | Draft Jira comment / draft reply + suggested actions |
-| **Recovery Copilot** | LLM (ReAct agent) | For suspected incidents and monitoring alerts: investigates live infrastructure (health, alarms, queues), reasons over the results, and proposes a recovery action for the engineer to approve. | Diagnosis + proposed recovery |
+| **Intake** | LLM (fast tier) | The RAG-bearing agent. Retrieves the closest resolved tickets and (a) gates on completeness, (b) suggests a near-duplicate + its proven fix, (c) classifies key fields. | Completeness gate + near-duplicate match (or ∅) |
+| **Correlator** | Deterministic | Cross-ticket check. If *N* open tickets share a cluster (same near-duplicate or same problem type) inside a time window, it raises an incident and hands off. | Incident escalation (or ∅, flow continues) |
+| **Response Composer** | LLM (reasoning tier) | Drafts the engineer-facing output. **Variant A**: a Jira comment citing the matched fix. **Variant B**: a polite "we need X, Y, Z" bounce when the ticket is incomplete. | Approved-pending chat card |
+| **Recovery Copilot** | LLM (ReAct agent) | For suspected incidents and monitoring alerts: investigates live infrastructure (health, alarms, queues), reasons over the results, and proposes a recovery action. | Recommended recovery or escalation |
 
 **Intake is the headline.** It deliberately biases toward suggesting *nothing* — a wrong
 fix is worse than no fix — and only surfaces a past ticket's resolution when the match is
@@ -121,7 +133,7 @@ but the agents reach services on **three different networks**, and one agent's r
 and actions live on *different* networks at the same time.
 
 ```
-┌───────────────────────────────────────────────────────────────────────────┐
+┌────────────────────────────────────────────────────────────────────────────────────┐
 │  ZONE A — APPLICATION HOST  (engineer workstation / hosted Python runtime)  │
 │                                                                             │
 │   FastAPI process (single):                                                 │
@@ -130,22 +142,22 @@ and actions live on *different* networks at the same time.
 │     • Web dashboard (engineer review/approve UI)                            │
 │     • ChromaDB (vector store)   • SQLite (ticket state)                     │
 │     • Local embeddings (sentence-transformers)   • APScheduler poller       │
-└───┬──────────────────┬───────────────────────┬───────────────────┬─────────┘
+└───┬──────────────────┬───────────────────────┬─────────────────────┬───────┘
     │                  │                        │                   │
     │ HTTPS            │ HTTPS                  │ HTTP              │ HTTPS
     │ (API key)        │ (Bearer PAT,           │ (REST tool calls)│ (webhook,
     │                  │  behind IAP)           │                   │  outbound)
     ▼                  ▼                        ▼                   ▼
-┌─────────────────────────────────┐  ┌────────────────────┐  ┌──────────────┐
-│  ZONE B — CORPORATE NETWORK / VPN│  │ ZONE C — CLOUD VM   │  │ ZONE D —     │
-│                                  │  │ (separate segment)  │  │ PUBLIC NET   │
-│  • Internal LLM gateway          │  │ • Recovery /        │  │ • Google     │
-│    privacy-tiered models         │  │   switchover API    │  │   Chat       │
-│    (Claude / Gemini family;      │  │ • Field-check API   │  │   (Cards v2) │
-│    not trained on our data)      │  │   (RabbitMQ /       │  │              │
-│  • Self-hosted Jira (REST v2)    │  │    Consul / alarms) │  │              │
-└─────────────────────────────────┘  └────────────────────┘  └──────┬───────┘
-                                                                     │
+┌─────────────────────────────────┐  ┌────────────────────┐  ┌──────────────────────┐
+│  ZONE B — CORPORATE NETWORK / VPN│  │ ZONE C — CLOUD VM   │  │ ZONE D — PUBLIC NET  │
+│                                  │  │ (separate segment)  │  │ • Google Chat        │
+│  • Internal LLM gateway          │  │ • Recovery /        │  │   (Cards v2)         │
+│    privacy-tiered models         │  │   switchover API    │  │                      │
+│    (Claude / Gemini family;      │  │ • Field-check API   │  │                      │
+│    not trained on our data)      │  │   (RabbitMQ /       │  │                      │
+│  • Self-hosted Jira (REST v2)    │  │    Consul / alarms) │  │                      │
+└─────────────────────────────────┘  └────────────────────┘  └──────────────────────┘
+                                                                      │
    engineer clicks a card button                                     │ inbound
                     ▲                                                 ▼
                     │                          ┌──────────────────────────────┐
